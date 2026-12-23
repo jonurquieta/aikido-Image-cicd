@@ -1,0 +1,70 @@
+name: Container build, scan and deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  IMAGE_NAME: aikido-image-cicd   # keep lowercase, and keep the name already in Aikido
+
+jobs:
+  # Build and scan. The image is pushed to ECR only if the scan passes.
+  image-gate:
+    name: Build, scan and push image
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write   # short-lived AWS login, no stored AWS keys
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v5
+
+      - name: Build image
+        run: docker build -t "$IMAGE_NAME" .
+
+      - name: Scan image with Aikido (High or Critical fails)
+        env:
+          AIKIDO_API_KEY: ${{ secrets.AIKIDO_API_KEY }}
+        run: |
+          docker run --rm \
+            -v /var/run/docker.sock:/var/run/docker.sock \
+            -e AIKIDO_API_KEY \
+            aikidosecurity/local-scanner \
+            image-scan "$IMAGE_NAME" \
+            --fail-on high
+
+      # The ECR steps are skipped until the AWS_ROLE_ARN repository variable is set.
+      - name: Log in to AWS
+        if: vars.AWS_ROLE_ARN != ''
+        uses: aws-actions/configure-aws-credentials@v5
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Log in to Amazon ECR
+        if: vars.AWS_ROLE_ARN != ''
+        id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Push the scanned image to ECR
+        if: vars.AWS_ROLE_ARN != ''
+        env:
+          TARGET: ${{ steps.ecr.outputs.registry }}/${{ vars.ECR_REPOSITORY }}:${{ github.sha }}
+        run: |
+          docker tag "$IMAGE_NAME" "$TARGET"
+          docker push "$TARGET"
+
+  # Runs only if the image passed the gate.
+  deploy:
+    name: Deploy to production
+    needs: image-gate
+    runs-on: ubuntu-latest
+    environment: production   # add required reviewers in Settings > Environments
+    steps:
+      - name: Deploy (placeholder)
+        run: echo "Image passed the gate. Deploying $GITHUB_SHA"

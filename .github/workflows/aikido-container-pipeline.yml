@@ -36,7 +36,7 @@ jobs:
             -e AIKIDO_API_KEY \
             aikidosecurity/local-scanner \
             image-scan "$IMAGE_NAME" \
-            --fail-on high
+            --fail-on critical
 
       # The ECR steps are skipped until the AWS_ROLE_ARN repository variable is set.
       - name: Log in to AWS

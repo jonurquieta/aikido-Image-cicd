@@ -29,4 +29,5 @@ jobs:
             -v /var/run/docker.sock:/var/run/docker.sock \
             -e AIKIDO_API_KEY \
             aikidosecurity/local-scanner \
-            image-scan "$IMAGE_NAME"
+            image-scan "$IMAGE_NAME" \
+            --fail-on critical
